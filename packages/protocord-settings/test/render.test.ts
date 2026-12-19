@@ -511,9 +511,33 @@ describe("Components v2 settings rendering", () => {
     expect(rows).toHaveLength(1);
   });
 
+  it("folds visible controls without changing their routes or revealing hidden groups", async () => {
+    const renderer = createSettingsRenderer<Context>({
+      title: "Settings",
+      categories: [{
+        id: "setup", label: "Setup", authorize: () => true,
+        fields: [{
+          kind: "container", id: "advanced", label: "Advanced", collapsed: true,
+          fields: [{
+            kind: "button", id: "reset", label: "Reset", load: () => ({}),
+            visible: (context) => context.userId === "admin", mutate: () => undefined,
+          }],
+        }],
+      }],
+    });
+    const admin = await renderer.render({ categoryId: "setup" }, { userId: "admin" });
+    expect(admin.components[2]).toMatchObject({
+      components: [{ type: 24, items: [{ label: "Advanced", expanded: false }] }],
+    });
+    expect(customIds(admin.components[2]).join()).toContain("reset");
+    const guest = await renderer.render({ categoryId: "setup" }, { userId: "guest" });
+    expect(JSON.stringify(guest.components)).not.toContain("Advanced");
+  });
+
   it("rejects views above Discord's 40 total component limit", async () => {
     const definitionWithContainers = (
       containerCount: number,
+      folded = false,
     ): SettingsDefinition<Context> => ({
       title: "Bounded component settings",
       categories: [
@@ -523,6 +547,7 @@ describe("Components v2 settings rendering", () => {
           authorize: () => true,
           fields: Array.from({ length: containerCount }, (_, containerIndex) => ({
             kind: "container" as const,
+            ...(folded ? { collapsed: true } : {}),
             id: `container-${String(containerIndex)}`,
             label: `Container ${String(containerIndex)}`,
             fields: Array.from({ length: 9 }, (_, fieldIndex) => ({
@@ -543,6 +568,12 @@ describe("Components v2 settings rendering", () => {
         { userId: "admin" },
       ),
     ).resolves.toBeDefined();
+    await expect(
+      createSettingsRenderer(definitionWithContainers(3, true)).render(
+        { categoryId: "setup" },
+        { userId: "admin" },
+      ),
+    ).rejects.toMatchObject({ reason: "invalid-view" });
     await expect(
       createSettingsRenderer(definitionWithContainers(4)).render(
         { categoryId: "setup" },

@@ -23,6 +23,23 @@ The package history was extracted from
 `9d14fd14d63b484d792d98008e495cec6a9896b5`. Package source and tests are unchanged.
 Prod's application and `@mia-cx/protocord-model-settings` remain in Prod.
 
+## Collapsible settings
+
+Set `collapsed: true` on a `kind: "container"` field to tuck its controls under
+its label and optional description. Use `false` for an initially open group.
+Omit the property for a plain container. Hidden fields are filtered before
+rendering. Discord counts every control inside a group towards the message limit.
+
+Custom panels can import `collapsible` from `@protocord/settings` and pass
+one to ten items with a label and an array of API components. For example,
+`collapsible({ label: "Advanced", components: [row.toJSON()] })`.
+
+On Textile, pass `drafts: kv` to `createSettingsRuntime` to keep non-sensitive
+input across validation retries in separate isolates. Drafts expire after 15
+minutes and are deleted on successful submission or the next expired read.
+Use a store with automatic expiry to reclaim abandoned drafts. The default
+store is a bounded in-memory cache.
+
 ## Development
 
 Use Node.js 24 and pnpm 11.

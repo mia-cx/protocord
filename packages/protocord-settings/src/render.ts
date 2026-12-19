@@ -7,6 +7,7 @@ import {
   type APIButtonComponentWithCustomId,
   type APIChannelSelectComponent,
   type APIComponentInContainer,
+  type APIComponentInCollapsibleItem,
   type APIComponentInMessageActionRow,
   type APIContainerComponent,
   type APIMentionableSelectComponent,
@@ -35,6 +36,7 @@ import {
   categoryPages,
   isDirectSettingsCategory,
 } from "./category-layout.js";
+import { collapsible, countComponentTree } from "./collapsible.js";
 import { SETTINGS_LIMITS, validateSettingsDefinition } from "./definition.js";
 import { encodeSettingsCustomId } from "./routes.js";
 import {
@@ -314,14 +316,22 @@ async function renderAppendedContainers<Context>(
 ): Promise<readonly APIContainerComponent[]> {
   const rendered: APIContainerComponent[] = [];
   for (const field of fields) {
-    const children: APIComponentInContainer[] = [];
+    const children: APIComponentInCollapsibleItem[] = [];
     for (const child of field.fields) {
       if (child.visible === undefined || (await child.visible(context))) {
         children.push(...(await renderField(child, location, context)));
       }
     }
     if (children.length > 0) {
-      rendered.push(container("field", children, accentColor));
+      const content = field.collapsed === undefined
+        ? children
+        : [collapsible({
+            label: field.label,
+            ...(field.description === undefined ? {} : { description: field.description }),
+            expanded: !field.collapsed,
+            components: children,
+          })];
+      rendered.push(container("field", content, accentColor));
     }
   }
   return rendered;
@@ -442,7 +452,7 @@ async function renderField<Context>(
   field: SettingsContainerChildField<Context>,
   location: ResolvedSettingsLocation,
   context: Context,
-): Promise<readonly APIComponentInContainer[]> {
+): Promise<readonly APIComponentInCollapsibleItem[]> {
   switch (field.kind) {
     case "display": {
       const view = await field.load(context);
@@ -487,7 +497,7 @@ async function renderActionRowField<Context>(
   field: SettingsActionRowField<Context>,
   location: ResolvedSettingsLocation,
   context: Context,
-): Promise<readonly APIComponentInContainer[]> {
+): Promise<readonly APIComponentInCollapsibleItem[]> {
   const items: APIButtonComponentWithCustomId[] = [];
   for (const item of field.items) {
     if (item.visible !== undefined && !(await item.visible(context))) continue;
@@ -510,7 +520,7 @@ function renderModalField<Context>(
   field: SettingsModalField<Context>,
   location: ResolvedSettingsLocation,
   view: Awaited<ReturnType<SettingsModalField<Context>["load"]>>,
-): readonly APIComponentInContainer[] {
+): readonly APIComponentInCollapsibleItem[] {
   const buttonLabel = view.buttonLabel || field.label;
   const customId = encodeFieldRoute("modal", location, field.id);
   if (field.presentation?.kind === "inline") {
@@ -564,7 +574,7 @@ function renderStringSelect<Context>(
   field: SettingsStringSelectField<Context>,
   location: ResolvedSettingsLocation,
   view: Awaited<ReturnType<SettingsStringSelectField<Context>["load"]>>,
-): readonly APIComponentInContainer[] {
+): readonly APIComponentInCollapsibleItem[] {
   const bounds = selectBounds(field.id, view.options.length, view);
   if (view.options.length === 0) {
     throw invalidField(field.id, "must provide at least one option");
@@ -636,7 +646,7 @@ function renderMentionableSelect<Context>(
   field: SettingsMentionableSelectField<Context>,
   location: ResolvedSettingsLocation,
   view: Awaited<ReturnType<SettingsMentionableSelectField<Context>["load"]>>,
-): readonly APIComponentInContainer[] {
+): readonly APIComponentInCollapsibleItem[] {
   const bounds = selectBounds(field.id, undefined, view);
   validatePlaceholder(field.id, view.placeholder);
   validateDefaultIds(
@@ -676,7 +686,7 @@ function renderChannelSelect<Context>(
   field: SettingsChannelSelectField<Context>,
   location: ResolvedSettingsLocation,
   view: Awaited<ReturnType<SettingsChannelSelectField<Context>["load"]>>,
-): readonly APIComponentInContainer[] {
+): readonly APIComponentInCollapsibleItem[] {
   const bounds = selectBounds(field.id, undefined, view);
   validatePlaceholder(field.id, view.placeholder);
   validateDefaultIds(field.id, view.defaultChannelIds ?? [], bounds);
@@ -961,23 +971,6 @@ function constrainMessage(
     );
   }
   constrainTextDisplays(components);
-}
-
-function countComponentTree(component: object): number {
-  const nested = component as Readonly<{
-    components?: readonly object[];
-    accessory?: object;
-  }>;
-  return (
-    1 +
-    (nested.components?.reduce(
-      (total, child) => total + countComponentTree(child),
-      0,
-    ) ?? 0) +
-    (nested.accessory === undefined
-      ? 0
-      : countComponentTree(nested.accessory))
-  );
 }
 
 function constrainTextDisplays(

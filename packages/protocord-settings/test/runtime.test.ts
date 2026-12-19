@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSettingsRuntime,
   encodeSettingsCustomId,
+  type ModalDraft,
   type SettingsChannel,
   type SettingsDefinition,
   type SettingsMentionable,
@@ -739,6 +740,21 @@ describe("Discord settings runtime", () => {
       runtime.handle(valid.interaction, { userId: "admin" }),
     ).resolves.toEqual({ matched: true, status: "mutated" });
     expect(state.name).toBe("Prod Support");
+  });
+
+  it("retains a failed edit across fresh runtimes and clears it after saving", async () => {
+    const drafts = new Map<string, ModalDraft>();
+    const fresh = () => createSettingsRuntime({ definition, drafts });
+    const submit = (value: string) => mockInteraction("modal", route("modal-submit", "identity"), {
+      fields: { getTextInputValue: () => value },
+    });
+    const context = { userId: "admin" };
+    await fresh().handle(submit("x").interaction, context);
+    const retry = mockInteraction("button", route("modal", "identity"));
+    await fresh().handle(retry.interaction, context);
+    expect(JSON.stringify(retry.showModal.mock.calls)).toContain('"value":"x"');
+    await fresh().handle(submit("Solum").interaction, context);
+    expect(drafts.size).toBe(0);
   });
 
   it("never prefills or retains sensitive modal values", async () => {

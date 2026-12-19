@@ -253,6 +253,8 @@ export type SettingsContainerChildField<Context> =
 export type SettingsContainerField<Context> =
   SettingsFieldBase<"container", Context> &
     Readonly<{
+      /** Set to true to start folded, false to start open. Omit for a plain container. */
+      collapsed?: boolean;
       fields: readonly SettingsContainerChildField<Context>[];
     }>;
 

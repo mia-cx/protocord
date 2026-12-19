@@ -140,6 +140,9 @@ function validateField<Context>(
     validateActionRowField(field, subcategoryId);
   }
   if (field.kind === "container") {
+    if (field.collapsed !== undefined) {
+      assertOptionalText(`container ${field.id} description`, field.description, 100);
+    }
     validateContainerField(field, subcategoryId);
   }
   if (field.kind === "modal") {

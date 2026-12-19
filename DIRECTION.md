@@ -15,3 +15,7 @@ Keep standalone checks working as well as consumer workspace builds.
 
 The AI package is a scaffold. Extraction does not implement model serving,
 Remora, concrete bot actions, or Prod's triage workflow.
+
+Settings supports native Discord collapsibles. Bots running each click in a fresh
+isolate can supply a shared draft store. Solum uses the standalone collapsible
+helper in its Textile workflow.

@@ -58,7 +58,7 @@ const MODAL_DRAFT_TTL_MS = 15 * 60 * 1_000;
 const MODAL_DRAFT_LIMIT = 1_000;
 const MODAL_RESPONSE_TIMEOUT_MS = 2_500;
 
-type ModalDraft = Readonly<{
+export type ModalDraft = Readonly<{
   values: SettingsModalValues;
   expiresAt: number;
 }>;
@@ -91,7 +91,15 @@ export type SettingsDispatchResult =
   | Readonly<{ matched: false }>
   | Readonly<{ matched: true; status: SettingsDispatchStatus }>;
 
+/** A store shared between interactions, e.g. Textile KV. Only non-sensitive drafts are saved. */
+export type SettingsDraftStore = Readonly<{
+  get(key: string): Awaitable<ModalDraft | null | undefined>;
+  set(key: string, value: ModalDraft): Awaitable<unknown>;
+  delete(key: string): Awaitable<unknown>;
+}>;
+
 export type SettingsRuntimeOptions<Context> = Readonly<{
+  drafts?: SettingsDraftStore;
   definition: SettingsDefinition<Context>;
   onError?: (
     error: unknown,
@@ -132,7 +140,7 @@ export function createSettingsRuntime<Context>(
   options: SettingsRuntimeOptions<Context>,
 ): SettingsRuntime<Context> {
   const renderer = createSettingsRenderer(options.definition);
-  const drafts = new Map<string, ModalDraft>();
+  const drafts = options.drafts ?? new Map<string, ModalDraft>();
 
   return Object.freeze({
     open: (interaction, context, request = {}) =>
@@ -202,7 +210,7 @@ async function openSettings<Context>(
 async function handleSettingsInteraction<Context>(
   definition: SettingsDefinition<Context>,
   renderer: SettingsRenderer<Context>,
-  drafts: Map<string, ModalDraft>,
+  drafts: SettingsDraftStore,
   interaction: Interaction,
   context: Context,
   onError: SettingsRuntimeOptions<Context>["onError"],
@@ -382,7 +390,7 @@ async function navigateSubcategory<Context>(
 async function showSettingsModal<Context>(
   resolved: ResolvedRoute<Context>,
   interaction: ButtonInteraction,
-  drafts: Map<string, ModalDraft>,
+  drafts: SettingsDraftStore,
   context: Context,
 ): Promise<SettingsDispatchResult> {
   const deadline = Date.now() + MODAL_RESPONSE_TIMEOUT_MS;
@@ -406,15 +414,8 @@ async function showSettingsModal<Context>(
     () => resolveModalDraftScope(field, context),
     deadline,
   );
-  const draft = readDraft(
-    drafts,
-    draftKey(
-      interaction.user.id,
-      interaction.message.id,
-      resolved.route,
-      draftScope,
-    ),
-  );
+  const key = draftKey(interaction.user.id, interaction.message.id, resolved.route, draftScope);
+  const draft = await beforeModalDeadline(() => readDraft(drafts, key), deadline);
   const values = retainableModalValues(
     field,
     draft?.values ?? view.values ?? {},
@@ -691,7 +692,7 @@ async function submitModal<Context>(
   renderer: SettingsRenderer<Context>,
   resolved: ResolvedRoute<Context>,
   interaction: ModalSubmitInteraction,
-  drafts: Map<string, ModalDraft>,
+  drafts: SettingsDraftStore,
   context: Context,
 ): Promise<SettingsDispatchResult> {
   if (!interaction.isFromMessage()) {
@@ -734,9 +735,13 @@ async function submitModal<Context>(
     modalScope,
   );
   if (result.status === "invalid") {
-    rememberDraft(drafts, key, field, values);
+    await rememberDraft(drafts, key, field, values);
   } else {
-    drafts.delete(key);
+    try {
+      await drafts.delete(key);
+    } catch (error) {
+      throw new SettingsCommittedMutationError(error);
+    }
   }
   return finishMutation(renderer, resolved, interaction, result, context);
 }
@@ -1004,6 +1009,7 @@ function draftKey(
   scope: string | undefined,
 ): string {
   return [
+    "protocord-draft",
     messageId,
     userId,
     route.categoryId,
@@ -1027,20 +1033,23 @@ async function resolveModalDraftScope<Context>(
   return scope;
 }
 
-function rememberDraft<Context>(
-  drafts: Map<string, ModalDraft>,
+async function rememberDraft<Context>(
+  drafts: SettingsDraftStore,
   key: string,
   field: Extract<SettingsField<Context>, { kind: "modal" }>,
   values: SettingsModalValues,
-): void {
-  drafts.delete(key);
+): Promise<void> {
+  if (drafts instanceof Map) drafts.delete(key);
   const retainedValues = retainableModalValues(field, values);
-  if (Object.keys(retainedValues).length === 0) return;
-  drafts.set(key, {
+  if (Object.keys(retainedValues).length === 0) {
+    await drafts.delete(key);
+    return;
+  }
+  await drafts.set(key, {
     values: retainedValues,
     expiresAt: Date.now() + MODAL_DRAFT_TTL_MS,
   });
-  if (drafts.size > MODAL_DRAFT_LIMIT) {
+  if (drafts instanceof Map && drafts.size > MODAL_DRAFT_LIMIT) {
     const oldest = drafts.keys().next().value as string | undefined;
     if (oldest !== undefined) {
       drafts.delete(oldest);
@@ -1061,16 +1070,16 @@ function retainableModalValues<Context>(
   );
 }
 
-function readDraft(
-  drafts: Map<string, ModalDraft>,
+async function readDraft(
+  drafts: SettingsDraftStore,
   key: string,
-): ModalDraft | undefined {
-  const draft = drafts.get(key);
-  if (draft === undefined) {
+): Promise<ModalDraft | undefined> {
+  const draft = await drafts.get(key);
+  if (draft == null) {
     return undefined;
   }
   if (draft.expiresAt <= Date.now()) {
-    drafts.delete(key);
+    await drafts.delete(key);
     return undefined;
   }
   return draft;

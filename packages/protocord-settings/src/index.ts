@@ -1,3 +1,4 @@
+export { collapsible } from "./collapsible.js";
 export * from "./contracts.js";
 export * from "./definition.js";
 export * from "./render.js";
