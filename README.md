@@ -1,5 +1,12 @@
 # Protocord
 
+<a href="https://0rwx.com">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://0rwx.com/static/AI-W-dark.svg">
+    <img alt="AI:W" src="https://0rwx.com/static/AI-W-light.svg" height="48">
+  </picture>
+</a>
+
 A TypeScript action runtime and Discord trigger framework for discord.js.
 Applications own their actions; Protocord owns parsing, availability,
 authorization, execution, and presentation.
