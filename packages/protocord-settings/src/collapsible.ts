@@ -1,4 +1,4 @@
-import type { APICollapsibleComponent, APICollapsibleItem } from "discord.js";
+import type { APICollapsibleComponent, APICollapsibleItem, APIMessageComponent } from "discord.js";
 
 // Textile's discord.js predates ComponentType.Collapsible.
 const COLLAPSIBLE = 24;
@@ -24,24 +24,17 @@ export function collapsible(...items: APICollapsibleItem[]): APICollapsibleCompo
 }
 
 /** Counts child controls and accessories. The item wrappers themselves are free. */
-export function countComponentTree(component: object): number {
-  const nested = component as Readonly<{
-    components?: readonly object[];
-    accessory?: object;
-    items?: readonly { components: readonly object[] }[];
-  }>;
-  return (
-    1 +
-    (nested.components?.reduce(
-      (total, child) => total + countComponentTree(child),
-      0,
-    ) ?? 0) +
-    (nested.items?.reduce(
-      (sum, item) => sum + item.components.reduce((n, child) => n + countComponentTree(child), 0),
-      0,
-    ) ?? 0) +
-    (nested.accessory === undefined
-      ? 0
-      : countComponentTree(nested.accessory))
-  );
+export function countComponentTree(component: APIMessageComponent): number {
+  let count = 1;
+  if ("components" in component) {
+    for (const child of component.components) count += countComponentTree(child);
+  }
+  if ("accessory" in component) count += countComponentTree(component.accessory);
+  if (component.type === COLLAPSIBLE || "groups" in component) {
+    const groups = component.type === COLLAPSIBLE ? component.items : component.groups;
+    for (const group of groups) {
+      for (const child of group.components) count += countComponentTree(child);
+    }
+  }
+  return count;
 }
